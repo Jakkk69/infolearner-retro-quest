@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>InfoLearner: Retro Quest — v2</title>
+  <style>
+    :root { --bg:#0f1714; --fg:#e2f2ec; --accent:#74aa9c; --accent2:#ecd660; --panel:#15211d; --muted:#8fbab0; --safe: env(safe-area-inset-bottom); }
+    *{ box-sizing:border-box }
+    html,body{ height:100%; margin:0; background:var(--bg); color:var(--fg); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, monospace; }
+    .wrap{ min-height:100svh; display:grid; grid-template-rows:auto 1fr auto }
+    header,footer{ padding:8px 12px; background:#0b1210; border-bottom:1px solid #22342e }
+    footer{ border-top:1px solid #22342e; border-bottom:none; text-align:center; font-size:12px; opacity:.85; padding-bottom:calc(8px + var(--safe)) }
+    h1{ font-size:clamp(18px,4vw,24px); margin:6px 0 }
+    button{ background:var(--accent); color:#08100d; padding:10px 16px; border:0; border-radius:12px; font-weight:700; cursor:pointer }
+    button.secondary{ background:transparent; border:2px solid var(--accent); color:var(--fg) }
+    button.ghost{ background:transparent; color:var(--muted); border:1px dashed #345a50 }
+    .screen{ display:none; min-height:calc(100svh - 104px); padding:12px }
+    .screen.active{ display:grid; place-items:center }
+    .card{ max-width:960px; width:100%; background:var(--panel); border:1px solid #24433a; border-radius:16px; padding:16px; box-shadow:0 8px 28px rgba(0,0,0,.35) }
+    .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center }
+    .levels{ display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:10px; margin-top:8px }
+    .level{ padding:12px; border-radius:14px; border:1px dashed #33594f; background:#10221d }
+    .level.locked{ opacity:.45; filter:grayscale(.5) }
+    .pill{ display:inline-block; padding:3px 8px; border-radius:99px; background:#0a1714; border:1px solid #21423a; font-size:12px }
+    canvas{ width:100%; height:calc(100svh - 160px); display:block; border-radius:16px; border:2px solid #21423a; background:#0a1411; image-rendering:pixelated; touch-action:none }
+    .hud{ position:fixed; left:10px; right:10px; bottom:calc(68px + var(--safe)); display:flex; justify-content:space-between; pointer-events:none }
+    .hud .grp{ display:flex; gap:8px; pointer-events:auto }
+    .overlay{ position:fixed; inset:0; background:rgba(5,10,9,.88); display:none; padding:12px }
+    .overlay.active{ display:grid; place-items:center }
+    .overlay .panel{ max-width:900px; width:100%; background:#15211d; border:1px solid #24433a; border-radius:16px; padding:16px }
+    .info-item{ background:#0c1714; border:1px solid #26433b; border-radius:12px; padding:10px; margin:8px 0 }
+    progress{ width:160px; height:14px; border-radius:7px; overflow:hidden; vertical-align:middle }
+    .topbar{ position:sticky; top:0; display:flex; gap:8px; justify-content:space-between; align-items:center; margin-bottom:8px }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="row" style="justify-content:space-between">
+        <h1>InfoLearner: Retro Quest <span class="pill">PWA</span> <span class="pill">v2</span></h1>
+        <div class="row"><button class="ghost" id="btnSettings">Settings</button></div>
+      </div>
+    </header>
+
+    <section id="splash" class="screen active">
+      <div class="card" style="text-align:center">
+        <h2>Press Start</h2>
+        <p style="opacity:.9;margin:0 0 12px 0;">Zelda‑inspired learning. Collect orbs, read lore, pass the quiz.</p>
+        <div class="row" style="justify-content:center">
+          <button id="playBtn">Play</button>
+          <button class="secondary" id="howBtn">How it works</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="howto" class="screen">
+      <div class="card">
+        <div class="topbar">
+          <h3>How it works</h3>
+          <button class="secondary" id="toHome">Choose Level</button>
+        </div>
+        <ul>
+          <li>Move: WASD or Arrow Keys</li>
+          <li>Open Info: I • Pause: P • Minimap: M</li>
+          <li>Mobile: on-screen d-pad + Info/Pause buttons</li>
+          <li>Goal: collect 3 Knowledge Orbs, visit a Lore Shrine, then answer the quiz.</li>
+          <li>Leveling pace: orbs grant XP → unlocks more levels.</li>
+        </ul>
+        <p>Open Settings to toggle sound or the on-screen d‑pad.</p>
+        <button id="backSplash1">Back</button>
+      </div>
+    </section>
+
+    <section id="home" class="screen">
+      <div class="card">
+        <div class="topbar">
+          <h3>Choose a Level</h3>
+          <div class="row">
+            <span>XP:</span>
+            <progress id="xpBar" max="100" value="0"></progress>
+            <span id="xpText">0</span>
+          </div>
+        </div>
+        <div id="levels" class="levels"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="secondary" id="backSplash2">Back</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="game" class="screen">
+      <div class="card">
+        <canvas id="gameCanvas"></canvas>
+        <div class="hud" id="hud">
+          <div class="grp" id="dpad">
+            <button id="btnUp">↑</button>
+            <button id="btnLeft">←</button>
+            <button id="btnDown">↓</button>
+            <button id="btnRight">→</button>
+          </div>
+          <div class="grp">
+            <button id="btnInfo">Info</button>
+            <button id="btnMap">Map</button>
+            <button id="btnPause">Pause</button>
+            <button id="btnExit" class="secondary">Exit</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="infoOverlay" class="overlay"><div class="panel"><h3 id="infoTitle">Level Info</h3><div id="infoBody"></div><div class="row"><button id="closeInfo">Close</button></div></div></div>
+    <div id="pauseOverlay" class="overlay"><div class="panel" style="text-align:center"><h3>Paused</h3><div class="row" style="justify-content:center"><button id="resumeBtn">Resume</button><button id="quitBtn" class="secondary">Quit Level</button></div></div></div>
+    <div id="quizOverlay" class="overlay"><div class="panel"><h3 id="quizTitle">Answer to finish</h3><p id="quizQuestion"></p><input id="quizInput" placeholder="Type answer…" style="width:100%;padding:10px;border-radius:12px;border:1px solid #26433b;background:#0c1714;color:#e2f2ec" /><div class="row" style="margin-top:10px"><button id="submitQuiz">Submit</button><button class="secondary" id="cancelQuiz">Cancel</button></div><p id="quizMsg" style="min-height:20px;margin-top:8px"></p></div></div>
+    <div id="settingsOverlay" class="overlay"><div class="panel"><h3>Settings</h3><div class="row"><label><input type="checkbox" id="chkSound" checked> Sound</label><label><input type="checkbox" id="chkDpad" checked> Show D‑pad</label></div><div class="row" style="margin-top:8px"><button id="closeSettings">Close</button></div></div></div>
+
+    <footer>© Retro Quest — learn as you play.</footer>
+  </div>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => { navigator.serviceWorker.register("./sw.js").catch(console.warn); });
+    }
+    const screens = ["splash","howto","home","game"];
+    function show(id){ screens.forEach(s=>document.getElementById(s).classList.remove("active")); document.getElementById(id).classList.add("active"); if(id==="home") renderHome(); }
+
+    const LEVELS=[
+      {id:0,title:"Planets (Easy)",info:["There are 8 planets in our solar system.","Inner rocky: Mercury, Venus, Earth, Mars.","Outer giants: Jupiter, Saturn, Uranus, Neptune."],quiz:{q:"Name the red planet.",a:"mars"},mapSeed:11},
+      {id:1,title:"US States (Easy)",info:["The U.S. has 50 states and one federal district.","Largest by area: Alaska; smallest: Rhode Island.","Most populous state: California."],quiz:{q:"Which state is nicknamed the 'Sunshine State'?",a:"florida"},mapSeed:22},
+      {id:2,title:"ASL Alphabet (Easy)",info:["ASL uses handshapes, location, movement, orientation, and facial expression.","Fingerspelling represents letters A–Z for names and loanwords.","Grammar differs from English word order."],quiz:{q:"ASL stands for American ____ Language.",a:"sign"},mapSeed:33},
+      {id:3,title:"Solar Basics (Med)",info:["The Sun is a G-type main-sequence star.","Light from the Sun takes ~8 minutes to reach Earth.","Earth orbits the Sun in ~365.25 days."],quiz:{q:"About how long does sunlight take to reach Earth? (minutes)",a:"8"},mapSeed:44},
+      {id:4,title:"Civics (Med)",info:["The U.S. federal government has three branches: legislative, executive, judicial.","The Constitution is the supreme law of the land.","Checks and balances limit each branch."],quiz:{q:"How many branches of the U.S. federal government are there?",a:"3"},mapSeed:55},
+      {id:5,title:"World Capitals (Hard)",info:["France → Paris; Japan → Tokyo; Brazil → Brasília.","Australia → Canberra; Canada → Ottawa; Egypt → Cairo.","Kenya → Nairobi; India → New Delhi; Spain → Madrid."],quiz:{q:"Capital of Japan?",a:"tokyo"},mapSeed:66}
+    ];
+
+    const SAVE_KEY="retroquest_progress_v2";
+    const progress=JSON.parse(localStorage.getItem(SAVE_KEY)||"{}");
+    if(progress.unlocked===undefined) progress.unlocked=0;
+    if(progress.xp===undefined) progress.xp=0;
+    if(progress.settings===undefined) progress.settings={sound:true,dpad:true};
+    function saveProgress(){ localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); }
+
+    const settingsOverlay=document.getElementById("settingsOverlay");
+    document.getElementById("btnSettings").onclick=()=>{ document.getElementById("chkSound").checked=!!progress.settings.sound; document.getElementById("chkDpad").checked=!!progress.settings.dpad; settingsOverlay.classList.add("active"); };
+    document.getElementById("closeSettings").onclick=()=> settingsOverlay.classList.remove("active");
+    document.getElementById("chkSound").onchange=(e)=>{ progress.settings.sound=e.target.checked; saveProgress(); };
+    document.getElementById("chkDpad").onchange=(e)=>{ progress.settings.dpad=e.target.checked; saveProgress(); document.getElementById("dpad").style.display=progress.settings.dpad?"flex":"none"; };
+
+    const AudioCtx=(window.AudioContext||window.webkitAudioContext);
+    const audio=AudioCtx?new AudioCtx():null;
+    function blip(freq=880,dur=0.07){ if(!audio||!progress.settings.sound) return; const o=audio.createOscillator(); const g=audio.createGain(); o.connect(g); g.connect(audio.destination); o.type="square"; o.frequency.value=freq; g.gain.setValueAtTime(0.001,audio.currentTime); g.gain.exponentialRampToValueAtTime(0.08,audio.currentTime+0.01); g.gain.exponentialRampToValueAtTime(0.001,audio.currentTime+dur); o.start(); o.stop(audio.currentTime+dur+0.02); }
+
+    function renderHome(){ const el=document.getElementById("levels"); el.innerHTML=""; LEVELS.forEach((L,i)=>{ const d=document.createElement("div"); d.className="level"+(i>progress.unlocked?" locked":""); d.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><div><div style="font-weight:800">${L.title}</div><div class="pill">Goal: collect 3 orbs</div></div><div><button ${i>progress.unlocked?"disabled":""} data-id="${i}">Start</button></div></div>`; d.querySelector("button")?.addEventListener("click",()=>startLevel(i)); el.appendChild(d); }); document.getElementById("xpBar").value=Math.min(100,progress.xp%100); document.getElementById("xpText").textContent=progress.xp; document.getElementById("dpad").style.display=progress.settings.dpad?"flex":"none"; }
+
+    const canvas=document.getElementById("gameCanvas"); const ctx=canvas.getContext("2d"); let DPR=Math.max(1, Math.floor(window.devicePixelRatio||1)); const TILE=16; let cols=20, rows=14;
+    function resizeCanvas(){ DPR=Math.max(1, Math.floor(window.devicePixelRatio||1)); const rect=canvas.getBoundingClientRect(); canvas.width=Math.floor(rect.width*DPR); canvas.height=Math.floor(rect.height*DPR); cols=Math.floor(canvas.width/(TILE*3)); rows=Math.floor(canvas.height/(TILE*3)); }
+    resizeCanvas(); window.addEventListener("resize", resizeCanvas);
+
+    const keys=new Set();
+    window.addEventListener("keydown", async (e)=>{ const k=e.key.toLowerCase(); if(audio){ try{ await audio.resume(); }catch{} } if(["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"," "].includes(k)) e.preventDefault(); keys.add(k); if(k==="i") toggleInfo(); if(k==="p") togglePause(); if(k==="m") toggleMap(); });
+    window.addEventListener("keyup", (e)=> keys.delete(e.key.toLowerCase()));
+
+    function bindHold(btn,on,off){ let down=false; btn.addEventListener("touchstart",(e)=>{ e.preventDefault(); down=true; on(); }, {passive:false}); btn.addEventListener("touchend",()=>{ down=false; off&&off(); }); btn.addEventListener("mousedown",()=>{ down=true; on(); }); btn.addEventListener("mouseup",()=>{ down=false; off&&off(); }); return ()=>down; }
+    bindHold(document.getElementById("btnUp"), ()=>keys.add("arrowup"), ()=>keys.delete("arrowup"));
+    bindHold(document.getElementById("btnDown"), ()=>keys.add("arrowdown"), ()=>keys.delete("arrowdown"));
+    bindHold(document.getElementById("btnLeft"), ()=>keys.add("arrowleft"), ()=>keys.delete("arrowleft"));
+    bindHold(document.getElementById("btnRight"), ()=>keys.add("arrowright"), ()=>keys.delete("arrowright"));
+
+    document.getElementById("btnInfo").onclick=()=>toggleInfo();
+    document.getElementById("btnPause").onclick=()=>togglePause();
+    document.getElementById("btnExit").onclick=()=>quitLevel();
+    document.getElementById("btnMap").onclick=()=>toggleMap();
+
+    const infoOverlay=document.getElementById("infoOverlay");
+    const pauseOverlay=document.getElementById("pauseOverlay");
+    const quizOverlay=document.getElementById("quizOverlay");
+    const infoBody=document.getElementById("infoBody");
+    const infoTitle=document.getElementById("infoTitle");
+    const quizTitle=document.getElementById("quizTitle");
+    const quizQuestion=document.getElementById("quizQuestion");
+    const quizInput=document.getElementById("quizInput");
+    const quizMsg=document.getElementById("quizMsg");
+    const settings=document.getElementById("settingsOverlay");
+
+    document.getElementById("closeInfo").onclick=()=>infoOverlay.classList.remove("active");
+    document.getElementById("resumeBtn").onclick=()=>pauseOverlay.classList.remove("active");
+    document.getElementById("quitBtn").onclick=()=>{ pauseOverlay.classList.remove("active"); quitLevel(); };
+    document.getElementById("submitQuiz").onclick=submitQuiz;
+    document.getElementById("cancelQuiz").onclick=()=>quizOverlay.classList.remove("active");
+
+    function toggleInfo(){ if(!current) return; infoOverlay.classList.toggle("active"); }
+    function togglePause(){ pauseOverlay.classList.toggle("active"); }
+    let mapOn=false; function toggleMap(){ mapOn=!mapOn; }
+
+    let current=null; let loopId=null;
+
+    function startLevel(idx){
+      const L=LEVELS[idx];
+      infoTitle.textContent=L.title+" — Notes";
+      infoBody.innerHTML=L.info.map(s=>`<div class="info-item">${s}</div>`).join("");
+      quizTitle.textContent=L.title+" — Quiz";
+      quizQuestion.textContent=L.quiz.q; quizInput.value=""; quizMsg.textContent="";
+      const w=Math.max(28, cols+14), h=Math.max(20, rows+10);
+      const map=new Array(h).fill(0).map(()=>new Array(w).fill(0));
+      const rnd=mulberry32(1024+L.mapSeed);
+      for(let y=0;y<h;y++){ for(let x=0;x<w;x++){ const r=rnd(); if(r<0.07) map[y][x]=1; else if(r<0.11) map[y][x]=2; } }
+      let px=2, py=2;
+      const orbs=[]; for(let i=0;i<3;i++){ let ox=0, oy=0; do{ ox=Math.floor(rnd()*(w-6))+3; oy=Math.floor(rnd()*(h-6))+3; }while(map[oy][ox]!==0); orbs.push({x:ox,y:oy,got:false}); }
+      const shrines=[]; for(let i=0;i<2;i++){ let sx=0, sy=0; do{ sx=Math.floor(rnd()*(w-6))+3; sy=Math.floor(rnd()*(h-6))+3; }while(map[sy][sx]!==0); shrines.push({x:sx,y:sy,visited:false}); }
+      current={ idx, level:L, map, w, h, player:{x:px,y:py,vx:0,vy:0,xp:0}, cam:{x:0,y:0}, orbs, shrines, collected:0 };
+      show("game"); cancelAnimationFrame(loopId); loop();
+    }
+    function quitLevel(){ cancelAnimationFrame(loopId); current=null; show("home"); }
+
+    function mulberry32(a){ return function(){ let t=a+=0x6D2B79F5; t=Math.imul(t^t>>>15,t|1); t^=t+Math.imul(t^t>>>7,t|61); return ((t^t>>>14)>>>0)/4294967296; } }
+
+    function loop(){ loopId=requestAnimationFrame(loop); if(!current) return; update(); draw(); }
+
+    function update(){
+      const p=current.player; const speed=0.08*16; p.vx=p.vy=0;
+      if(keys.has("arrowup")||keys.has("w")) p.vy=-1;
+      if(keys.has("arrowdown")||keys.has("s")) p.vy=1;
+      if(keys.has("arrowleft")||keys.has("a")) p.vx=-1;
+      if(keys.has("arrowright")||keys.has("d")) p.vx=1;
+      const len=Math.hypot(p.vx,p.vy)||1; p.x+=(p.vx/len)*speed; p.y+=(p.vy/len)*speed;
+      p.x=Math.max(1, Math.min(current.w-2, p.x)); p.y=Math.max(1, Math.min(current.h-2, p.y));
+      const tile=(x,y)=> current.map[Math.round(y)]?.[Math.round(x)] ?? 0;
+      if(tile(p.x,p.y)===1||tile(p.x,p.y)===2){ p.x-=(p.vx/len)*speed; p.y-=(p.vy/len)*speed; }
+      for(const o of current.orbs){ if(!o.got && Math.hypot(o.x-p.x,o.y-p.y)<1){ o.got=true; current.collected++; p.xp+=10; progress.xp+=10; saveProgress(); blip(1200,0.06); if(current.collected>=current.orbs.length){ quizOverlay.classList.add("active"); quizInput.focus(); } } }
+      for(const s of current.shrines){ if(!s.visited && Math.hypot(s.x-p.x,s.y-p.y)<1){ s.visited=true; toggleInfo(); blip(660,0.08); } }
+      current.cam.x=p.x; current.cam.y=p.y;
+    }
+
+    function draw(){
+      const W=canvas.width, H=canvas.height, scale=3*DPR; ctx.clearRect(0,0,W,H);
+      if(!current) return; const camX=current.cam.x*TILE*scale, camY=current.cam.y*TILE*scale;
+      const startX=Math.floor((camX-W/2)/(TILE*scale))-2, startY=Math.floor((camY-H/2)/(TILE*scale))-2;
+      const endX=startX+Math.ceil(W/(TILE*scale))+4, endY=startY+Math.ceil(H/(TILE*scale))+4;
+      for(let y=startY;y<endY;y++){ for(let x=startX;x<endX;x++){ const t=current.map[y]?.[x] ?? 0; const sx=Math.floor(x*TILE*scale - camX + W/2); const sy=Math.floor(y*TILE*scale - camY + H/2);
+        ctx.fillStyle="#0f201a"; ctx.fillRect(sx,sy,TILE*scale,TILE*scale);
+        ctx.fillStyle="#143326"; for(let i=0;i<3;i++){ ctx.fillRect(sx+((i*7)%(TILE*scale-2))+1, sy+((i*11)%(TILE*scale-2))+1,2,2); }
+        if(t===1){ ctx.fillStyle="#1b3f35"; ctx.fillRect(sx+1,sy+1,TILE*scale-2,TILE*scale-2); ctx.fillStyle="#2e6d5c"; ctx.fillRect(sx+4,sy+4,TILE*scale-8,TILE*scale-8); }
+        else if(t===2){ ctx.fillStyle="#0f3236"; ctx.fillRect(sx+1,sy+1,TILE*scale-2,TILE*scale-2); ctx.fillStyle="#1e6a73"; ctx.fillRect(sx+4,sy+4,TILE*scale-8,TILE*scale-8); }
+      }}
+      for(const o of current.orbs){ if(o.got) continue; const sx=Math.floor(o.x*TILE*scale - camX + W/2); const sy=Math.floor(o.y*TILE*scale - camY + H/2); ctx.fillStyle="#ecd660"; ctx.beginPath(); ctx.arc(sx,sy,6*DPR,0,Math.PI*2); ctx.fill(); ctx.fillStyle="#fff"; ctx.fillRect(sx-1,sy-3,2,2); }
+      for(const s of current.shrines){ const sx=Math.floor(s.x*TILE*scale - camX + W/2); const sy=Math.floor(s.y*TILE*scale - camY + H/2); ctx.fillStyle=s.visited?"#8fbab0":"#c7f5e7"; ctx.fillRect(sx-6*DPR,sy-6*DPR,12*DPR,12*DPR); ctx.fillStyle="#2e6d5c"; ctx.fillRect(sx-4*DPR,sy-8*DPR,8*DPR,3*DPR); }
+      const p=current.player; const px=Math.floor(p.x*TILE*scale - camX + W/2); const py=Math.floor(p.y*TILE*scale - camY + H/2);
+      ctx.fillStyle="#74aa9c"; ctx.fillRect(px-5*DPR,py-5*DPR,10*DPR,10*DPR); ctx.fillStyle="#2e6d5c"; ctx.fillRect(px-6*DPR,py-9*DPR,12*DPR,4*DPR); ctx.fillStyle="#c7f5e7"; ctx.fillRect(px+7*DPR,py-2*DPR,2*DPR,8*DPR);
+      ctx.fillStyle="#e2f2ec"; ctx.font=`${12*DPR}px monospace`; ctx.fillText(`Orbs: ${current.collected}/${current.orbs.length}`, 10*DPR, 20*DPR); ctx.fillText(`${current.level.title}`, 10*DPR, 36*DPR); ctx.fillText(`XP +${current.player.xp}`, 10*DPR, 52*DPR);
+      if(mapOn){ const mw=140*DPR, mh=100*DPR; const mx=W-mw-10*DPR, my=10*DPR; ctx.fillStyle="rgba(10,20,17,.7)"; ctx.fillRect(mx,my,mw,mh);
+        for(let y=0;y<current.h;y++){ for(let x=0;x<current.w;x++){ const t=current.map[y][x]; ctx.fillStyle=t===0?"#0f201a":(t===1?"#2e6d5c":"#1e6a73"); ctx.fillRect(mx + x*(mw/current.w), my + y*(mh/current.h), 2,2); } }
+        ctx.fillStyle="#ecd660"; for(const o of current.orbs) if(!o.got){ ctx.fillRect(mx + o.x*(mw/current.w), my + o.y*(mh/current.h), 3,3); }
+        ctx.fillStyle="#c7f5e7"; ctx.fillRect(mx + p.x*(mw/current.w), my + p.y*(mh/current.h), 3,3);
+      }
+    }
+
+    function submitQuiz(){
+      const ans=(quizInput.value||"").trim().toLowerCase();
+      if(ans===current.level.quiz.a){ quizMsg.style.color="#90e2c1"; quizMsg.textContent="Correct! Level complete."; blip(900,0.15); setTimeout(()=>{ quizOverlay.classList.remove("active"); progress.unlocked=Math.max(progress.unlocked, current.idx+1); progress.xp+=30; saveProgress(); quitLevel(); }, 600); }
+      else { quizMsg.style.color="#e6a3a3"; quizMsg.textContent="Not quite. Check the Info and try again!"; blip(220,0.08); }
+    }
+
+    document.getElementById("playBtn").onclick=()=>show("home");
+    document.getElementById("howBtn").onclick=()=>show("howto");
+    document.getElementById("backSplash1").onclick=()=>show("splash");
+    document.getElementById("backSplash2").onclick=()=>show("splash");
+    document.getElementById("toHome").onclick=()=>show("home");
+
+    function renderHomeOnLoad(){ renderHome(); }
+    renderHomeOnLoad();
+  </script>
+</body>
+</html>
